@@ -2,11 +2,28 @@ name: build
 
 on:
   push:
+    branches: [ master ]
+    tags: [ 'v*' ]
   pull_request:
+    branches: [ master ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
 
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 20
 
     steps:
       - uses: actions/checkout@v4
@@ -14,6 +31,9 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
+
+      - name: Show SDK
+        run: dotnet --info
 
       - name: Restore
         run: dotnet restore Saraff.Twain.DS.BitmapSource.sln
@@ -31,3 +51,5 @@ jobs:
         with:
           name: nuget
           path: artifacts/*.nupkg
+          if-no-files-found: error
+          retention-days: 14

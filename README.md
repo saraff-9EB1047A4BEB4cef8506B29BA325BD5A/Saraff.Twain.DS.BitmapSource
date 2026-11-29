@@ -2,7 +2,7 @@
 
 Simplifies the creation of a TWAIN Data Source that returns a bitmap.
 
-![license: LGPL 3.0 or later](https://img.shields.io/badge/license-LGPL%203.0%20or%20later-blue?style=flat&logo=git) ![NuGet version](https://img.shields.io/nuget/v/Saraff.Twain.DS.BitmapSource.svg?style=flat&logo=nuget) ![NuGet downloads](https://img.shields.io/nuget/dt/Saraff.Twain.DS.BitmapSource.svg?style=flat&logo=nuget)
+![license: LGPL 3.0 or later](https://img.shields.io/badge/license-LGPL%203.0%20or%20later-blue?style=flat&logo=git) ![build](https://github.com/saraff-9EB1047A4BEB4cef8506B29BA325BD5A/Saraff.Twain.DS.BitmapSource/actions/workflows/build.yml/badge.svg) ![NuGet version](https://img.shields.io/nuget/v/Saraff.Twain.DS.BitmapSource.svg?style=flat&logo=nuget) ![NuGet downloads](https://img.shields.io/nuget/dt/Saraff.Twain.DS.BitmapSource.svg?style=flat&logo=nuget)
 
 ## Installation
 
