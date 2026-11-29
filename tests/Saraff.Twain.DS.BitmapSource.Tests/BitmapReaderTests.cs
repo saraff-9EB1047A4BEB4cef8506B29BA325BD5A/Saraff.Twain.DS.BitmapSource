@@ -1,3 +1,4 @@
+using System;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
@@ -18,8 +19,8 @@ namespace Saraff.Twain.DS.BitmapSource.Tests {
                 using(var reader=new BitmapReader(bitmap,BitmapFormat.Rgb24)) {
                     var row=reader.ReadRows(1);
 
-                    Assert.Equal(6,reader.BytesPerRow);
-                    Assert.Equal(new byte[] { 10,20,30,40,50,60 },row);
+                    Assert.Equal(8,reader.BytesPerRow);
+                    Assert.Equal(new byte[] { 10,20,30,40,50,60,0,0 },row);
                     Assert.Equal(1,reader.RowsAffected);
                     Assert.Equal(1,reader.RowsOffset);
                     Assert.False(reader.IsDone);
@@ -47,7 +48,7 @@ namespace Saraff.Twain.DS.BitmapSource.Tests {
                 using(var reader=new BitmapReader(bitmap,BitmapFormat.Rgb48)) {
                     var row=reader.ReadRows(1);
 
-                    Assert.Equal(new byte[] { 0x33,0x33,0x22,0x22,0x11,0x11 },row);
+                    Assert.Equal(new byte[] { 0x33,0x33,0x22,0x22,0x11,0x11,0,0 },row);
                 }
             }
         }
@@ -66,8 +67,8 @@ namespace Saraff.Twain.DS.BitmapSource.Tests {
                 }
 
                 using(var reader=new BitmapReader(bitmap,BitmapFormat.Gray8)) {
-                    Assert.Equal(new byte[] { 10,20 },reader.ReadRows(1));
-                    Assert.Equal(2,reader.BytesPerRow);
+                    Assert.Equal(new byte[] { 10,20,0,0 },reader.ReadRows(1));
+                    Assert.Equal(4,reader.BytesPerRow);
                 }
             }
         }
@@ -81,7 +82,7 @@ namespace Saraff.Twain.DS.BitmapSource.Tests {
                     Assert.Equal(2,reader.RowsAffected);
                     Assert.Equal(2,reader.RowsOffset);
                     Assert.True(reader.IsDone);
-                    Assert.Equal(4,data.Length);
+                    Assert.Equal(8,data.Length);
                     Assert.Empty(reader.ReadRows(1));
                 }
             }
@@ -98,6 +99,65 @@ namespace Saraff.Twain.DS.BitmapSource.Tests {
                     Assert.Equal(0,reader.RowsOffset);
                     Assert.False(reader.IsDone);
                 }
+            }
+        }
+
+        [Fact]
+        public void Constructor_NullBitmap_Throws() {
+            Assert.Throws<ArgumentNullException>(() => new BitmapReader(null,BitmapFormat.Rgb24));
+        }
+
+        [Fact]
+        public void Constructor_NullFormat_Throws() {
+            using(var bitmap=new Bitmap(1,1,PixelFormat.Format24bppRgb)) {
+                Assert.Throws<ArgumentNullException>(() => new BitmapReader(bitmap,null));
+            }
+        }
+
+        [Fact]
+        public void Constructor_StrideSmallerThanFormatRow_Throws() {
+            using(var bitmap=new Bitmap(2,1,PixelFormat.Format24bppRgb)) {
+                Assert.Throws<InvalidOperationException>(() => new BitmapReader(bitmap,BitmapFormat.Rgb48));
+            }
+        }
+
+        [Fact]
+        public void Dispose_IsIdempotent() {
+            using(var bitmap=new Bitmap(2,1,PixelFormat.Format24bppRgb)) {
+                var reader=new BitmapReader(bitmap,BitmapFormat.Rgb24);
+
+                reader.Dispose();
+                reader.Dispose();
+            }
+        }
+
+        [Fact]
+        public void ReadRows_Palette8_ZeroFillsBytePadding() {
+            using(var bitmap=TestImages.CreateIndexed(
+                PixelFormat.Format8bppIndexed,
+                3,
+                1,
+                new[] { Color.Black,Color.White },
+                new byte[] { 0xAA,0xBB,0xCC }))
+            using(var reader=new BitmapReader(bitmap,BitmapFormat.Palette8)) {
+                var row=reader.ReadRows(1);
+
+                Assert.Equal(new byte[] { 0xAA,0xBB,0xCC,0x00 },row);
+            }
+        }
+
+        [Fact]
+        public void ReadRows_1bppLsbFirst_ReversesOnlyPackedBits() {
+            using(var bitmap=TestImages.CreateIndexed(
+                PixelFormat.Format1bppIndexed,
+                8,
+                1,
+                new[] { Color.Black,Color.White },
+                new byte[] { 0x01 }))
+            using(var reader=new BitmapReader(bitmap,BitmapFormat.Palette1,true)) {
+                var row=reader.ReadRows(1);
+
+                Assert.Equal(new byte[] { 0x80,0,0,0 },row);
             }
         }
     }

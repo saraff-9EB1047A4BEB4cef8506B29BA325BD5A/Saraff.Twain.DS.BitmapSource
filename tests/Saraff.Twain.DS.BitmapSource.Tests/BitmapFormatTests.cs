@@ -1,3 +1,4 @@
+using System;
 using System.Drawing;
 using System.Drawing.Imaging;
 using Saraff.Twain.DS;
@@ -111,17 +112,60 @@ namespace Saraff.Twain.DS.BitmapSource.Tests {
         [InlineData(7,1,1)]
         [InlineData(8,1,1)]
         [InlineData(9,1,2)]
+        [InlineData(17,1,3)]
+        [InlineData(33,1,5)]
         [InlineData(1,4,1)]
         [InlineData(2,4,1)]
         [InlineData(3,4,2)]
-        public void GetRowBytes_PaletteFormats_ReturnsPackedRows(int width, int bitsPerPixel, int expected) {
+        [InlineData(9,4,5)]
+        public void GetPackedRowBytes_PaletteFormats_ReturnsPackedRows(int width,int bitsPerPixel,int expected) {
+            var format=bitsPerPixel==1?BitmapFormat.Palette1:BitmapFormat.Palette4;
+
+            Assert.Equal(expected,format.GetPackedRowBytes(width));
+        }
+
+        [Theory]
+        [InlineData(1,1,4)]
+        [InlineData(7,1,4)]
+        [InlineData(8,1,4)]
+        [InlineData(9,1,4)]
+        [InlineData(17,1,4)]
+        [InlineData(33,1,8)]
+        [InlineData(1,4,4)]
+        [InlineData(2,4,4)]
+        [InlineData(3,4,4)]
+        [InlineData(7,4,4)]
+        [InlineData(9,4,8)]
+        public void GetRowBytes_PaletteFormats_AlignsRowsTo32BitBoundary(int width,int bitsPerPixel,int expected) {
             var format=bitsPerPixel==1?BitmapFormat.Palette1:BitmapFormat.Palette4;
 
             Assert.Equal(expected,format.GetRowBytes(width));
+            Assert.Equal(0,format.GetRowBytes(width)%4);
         }
 
-        internal static Bitmap CreateIndexedBitmap(PixelFormat format, params Color[] colors) {
-            var bitmap=new Bitmap(4,1,format);
+        [Fact]
+        public void FromBitmap_Null_Throws() {
+            Assert.Throws<ArgumentNullException>(() => BitmapFormat.FromBitmap(null,TwPixelType.RGB));
+        }
+
+        [Theory]
+        [InlineData(PixelFormat.Format32bppArgb)]
+        [InlineData(PixelFormat.Format32bppPArgb)]
+        [InlineData(PixelFormat.Format16bppRgb555)]
+        [InlineData(PixelFormat.Format16bppGrayScale)]
+        public void FromBitmap_UnsupportedPixelFormat_Throws(PixelFormat pixelFormat) {
+            using(var bitmap=new Bitmap(1,1,pixelFormat)) {
+                Assert.Throws<NotSupportedException>(() => BitmapFormat.FromBitmap(bitmap,TwPixelType.RGB));
+            }
+        }
+
+        [Fact]
+        public void GetPackedRowBytes_Overflow_Throws() {
+            Assert.Throws<OverflowException>(() => BitmapFormat.Rgb48.GetPackedRowBytes(int.MaxValue));
+            Assert.Throws<OverflowException>(() => BitmapFormat.Rgb48.GetRowBytes(int.MaxValue));
+        }
+
+        internal static Bitmap CreateIndexedBitmap(PixelFormat format, params Color[] colors) {            var bitmap=new Bitmap(4,1,format);
             var palette=bitmap.Palette;
             for(var i=0; i<colors.Length && i<palette.Entries.Length; i++) {
                 palette.Entries[i]=colors[i];

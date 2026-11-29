@@ -94,6 +94,11 @@ namespace Saraff.Twain.DS.BitmapSource {
         }
 
         public int GetRowBytes(int width) {
+            var packed=this.GetPackedRowBytes(width);
+            return checked((packed+3)&~3);
+        }
+
+        public int GetPackedRowBytes(int width) {
             return checked((int)(((long)width*this.BitsPerPixel+7)/8));
         }
 

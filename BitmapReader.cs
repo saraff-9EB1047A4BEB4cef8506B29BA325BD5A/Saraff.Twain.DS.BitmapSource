@@ -12,6 +12,7 @@ namespace Saraff.Twain.DS.BitmapSource {
         private readonly BitmapData _bitmapData;
         private readonly BitmapFormat _format;
         private readonly int _rowBytes;
+        private readonly int _packedRowBytes;
         private readonly bool _reverseBits;
         private bool _disposed;
 
@@ -25,6 +26,7 @@ namespace Saraff.Twain.DS.BitmapSource {
 
             this._bitmap=bitmap;
             this._format=format;
+            this._packedRowBytes=format.GetPackedRowBytes(bitmap.Width);
             this._rowBytes=format.GetRowBytes(bitmap.Width);
             this._reverseBits=reverseBits;
             this._bitmapData=bitmap.LockBits(
@@ -32,7 +34,7 @@ namespace Saraff.Twain.DS.BitmapSource {
                 ImageLockMode.ReadOnly,
                 bitmap.PixelFormat);
 
-            if(Math.Abs(this._bitmapData.Stride)<this._rowBytes) {
+            if(Math.Abs(this._bitmapData.Stride)<this._packedRowBytes) {
                 bitmap.UnlockBits(this._bitmapData);
                 this._bitmapData=null;
                 throw new InvalidOperationException("The bitmap stride is smaller than a row of transferred data.");
@@ -72,12 +74,12 @@ namespace Saraff.Twain.DS.BitmapSource {
 
             for(var row=0; row<count; row++) {
                 var offset=row*this._rowBytes;
-                Marshal.Copy(this._RowAddress(this.RowsOffset+row),result,offset,this._rowBytes);
+                Marshal.Copy(this._RowAddress(this.RowsOffset+row),result,offset,this._packedRowBytes);
                 if(this._format.ReverseChannels) {
                     ReverseChannels(result,offset,this._bitmap.Width);
                 }
                 if(this._reverseBits) {
-                    ReverseBits(result,offset,this._rowBytes);
+                    ReverseBits(result,offset,this._packedRowBytes);
                 }
             }
 

@@ -201,8 +201,8 @@ namespace Saraff.Twain.DS.BitmapSource.Tests {
 
                 var xfer=source.RaiseMemXfer(8);
 
-                Assert.Equal(2U,xfer.BytesPerRow);
-                Assert.Equal(new byte[] { 0,1,2,3 },xfer.ImageData);
+                Assert.Equal(4U,xfer.BytesPerRow);
+                Assert.Equal(new byte[] { 0,1,0,0,2,3,0,0 },xfer.ImageData);
                 Assert.True(xfer.IsXferDone);
             }
         }
@@ -300,10 +300,10 @@ namespace Saraff.Twain.DS.BitmapSource.Tests {
             using(var source=new TestDataSource()) {
                 Acquire(source,bitmap,TwPixelType.Palette,1);
 
-                var xfer=source.RaiseMemXfer(4);
+                var xfer=source.RaiseMemXfer(8);
 
-                Assert.Equal(2U,xfer.BytesPerRow);
-                Assert.Equal(new byte[] { 0xA5,0x80,0x3C,0xC0 },xfer.ImageData);
+                Assert.Equal(4U,xfer.BytesPerRow);
+                Assert.Equal(new byte[] { 0xA5,0x80,0,0,0x3C,0xC0,0,0 },xfer.ImageData);
                 Assert.True(xfer.IsXferDone);
             }
         }
@@ -320,10 +320,10 @@ namespace Saraff.Twain.DS.BitmapSource.Tests {
                 source.SetBitOrder(TwBO.LsbFirst);
                 Acquire(source,bitmap,TwPixelType.Palette,1);
 
-                var xfer=source.RaiseMemXfer(1);
+                var xfer=source.RaiseMemXfer(4);
 
-                Assert.Equal(1U,xfer.BytesPerRow);
-                Assert.Equal(new byte[] { 0x05 },xfer.ImageData);
+                Assert.Equal(4U,xfer.BytesPerRow);
+                Assert.Equal(new byte[] { 0x05,0,0,0 },xfer.ImageData);
             }
         }
 
@@ -338,10 +338,10 @@ namespace Saraff.Twain.DS.BitmapSource.Tests {
             using(var source=new TestDataSource()) {
                 Acquire(source,bitmap,TwPixelType.Palette,4);
 
-                var xfer=source.RaiseMemXfer(2);
+                var xfer=source.RaiseMemXfer(4);
 
-                Assert.Equal(2U,xfer.BytesPerRow);
-                Assert.Equal(new byte[] { 0x12,0x30 },xfer.ImageData);
+                Assert.Equal(4U,xfer.BytesPerRow);
+                Assert.Equal(new byte[] { 0x12,0x30,0,0 },xfer.ImageData);
                 Assert.True(xfer.IsXferDone);
             }
         }

@@ -204,7 +204,12 @@ namespace Saraff.Twain.DS.BitmapSource {
         private bool _Acquire(bool allowEndOfXfers) {
             this._ResetTransfer();
 
-            var source=this.Acquire();
+            Bitmap source;
+            try {
+                source=this.Acquire();
+            } catch(Exception ex) when(!(ex is DataSourceException)) {
+                throw new DataSourceException(TwRC.Failure,TwCC.Bummer,ex.Message);
+            }
             if(source==null) {
                 if(allowEndOfXfers && this.XferEnvironment.PendingXfersIndeterminate) {
                     this.EndOfXfers();

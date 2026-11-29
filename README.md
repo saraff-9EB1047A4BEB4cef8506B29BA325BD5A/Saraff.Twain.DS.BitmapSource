@@ -55,7 +55,7 @@ For 1-bit palette transfer, `ICAP_BITORDER` defaults to `TWBO_MSBFIRST`. To allo
 
 - Native and memory transfers support `24bppRgb`, `48bppRgb`, identity-grayscale `8bppIndexed` and palette `1bppIndexed`, `4bppIndexed`, `8bppIndexed`.
 - A grayscale request is converted to `8bpp` grayscale; a palette request uses the requested bit depth (1, 4 or 8), preserving the source depth when `ICAP_BITDEPTH` is not a palette depth; other formats are converted to `24bppRgb`.
-- Palette images are transferred through memory as packed indices with `BytesPerRow = ceil(width * bits / 8)`. The palette is reported by `DG_IMAGE / DAT_PALETTE8` for `MSG_GET` and `MSG_GETDEFAULT`; `MSG_SET` and `MSG_RESET` return `TWRC_FAILURE` / `TWCC_BADPROTOCOL`.
+- Memory transfer rows are padded with zero bytes to a 32-bit boundary as required by TWAIN 2.4; `BytesPerRow` reports the padded row size, and palette images are transferred as packed indices within each row. The palette is reported by `DG_IMAGE / DAT_PALETTE8` for `MSG_GET` and `MSG_GETDEFAULT`; `MSG_SET` and `MSG_RESET` return `TWRC_FAILURE` / `TWCC_BADPROTOCOL`.
 - `TW_PALETTE8.NumColors` is 2, 16 or 256 depending on the palette bit depth.
 - `MSG_GET` returns the palette of the last acquired image and falls back to a depth-appropriate default palette before the first acquisition.
 - Native BMP transfers and file transfers embed the palette in the image format itself; `ICAP_BITORDER` applies only to 1-bit memory transfers.
