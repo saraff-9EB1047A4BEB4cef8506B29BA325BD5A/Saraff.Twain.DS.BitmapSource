@@ -93,8 +93,51 @@ jobs:
         env:
           NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
         run: |
-          $packages = Get-ChildItem -Path "artifacts\*.nupkg", "artifacts\*.snupkg" -File
+          $packages = Get-ChildItem -Path "artifacts" -File | Where-Object { $_.Extension -in '.nupkg', '.snupkg' }
           foreach ($package in $packages) {
             dotnet nuget push $package.FullName --api-key $env:NUGET_API_KEY --source https://api.nuget.org/v3/index.json --skip-duplicate
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
+
+  release:
+    needs: publish
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: nuget
+          path: artifacts
+
+      - name: Create GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $packages = @(Get-ChildItem -Path "artifacts\*.nupkg", "artifacts\*.snupkg" -File | ForEach-Object { $_.FullName })
+          if ($packages.Count -eq 0) {
+            Write-Error "No packages found in artifacts"
+            exit 1
+          }
+
+          $arguments = @($tag) + $packages + @('--title', $tag, '--generate-notes', '--verify-tag')
+          if ($tag -match '-') {
+            $arguments += '--prerelease'
+          } else {
+            $arguments += '--latest'
+          }
+
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            Write-Host "Release $tag already exists; uploading packages."
+            gh release upload $tag @packages --clobber
+          } else {
+            gh release create @arguments
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
