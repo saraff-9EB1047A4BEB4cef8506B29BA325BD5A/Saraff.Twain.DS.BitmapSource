@@ -132,7 +132,7 @@ jobs:
           RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
         run: |
           $tag = $env:RELEASE_TAG
-          $packages = @(Get-ChildItem -Path "artifacts\*.nupkg", "artifacts\*.snupkg" -File | ForEach-Object { $_.FullName })
+          $packages = @(Get-ChildItem -Path "artifacts" -File | Where-Object { $_.Extension -in '.nupkg', '.snupkg' } | ForEach-Object { $_.FullName })
           if ($packages.Count -eq 0) {
             Write-Error "No packages found in artifacts"
             exit 1
