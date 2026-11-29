@@ -151,11 +151,12 @@ namespace Saraff.Twain.DS.BitmapSource.Tests {
             Assert.Equal(0,ReadInt16(bytes,6));
             Assert.Equal(20,ReadInt32(bytes,8));
             Assert.Equal(10,ReadInt32(bytes,12));
-            Assert.Equal(3,ReadInt16(bytes,16));
+            Assert.Equal(8,ReadInt16(bytes,16));
             Assert.Equal(8,ReadInt16(bytes,18));
             Assert.Equal(8,ReadInt16(bytes,20));
-            Assert.Equal(8,ReadInt16(bytes,22));
+            Assert.Equal(0,ReadInt16(bytes,22));
             Assert.Equal(0,ReadInt16(bytes,24));
+            Assert.Equal(3,ReadInt16(bytes,32));
             Assert.Equal(24,ReadInt16(bytes,34));
             Assert.Equal(0,ReadInt16(bytes,36));
             Assert.Equal((short)TwPixelType.RGB,ReadInt16(bytes,38));
@@ -176,9 +177,10 @@ namespace Saraff.Twain.DS.BitmapSource.Tests {
                 YResolution=96f
             });
 
-            Assert.Equal(1,ReadInt16(bytes,16));
-            Assert.Equal(8,ReadInt16(bytes,18));
-            Assert.Equal(0,ReadInt16(bytes,20));
+            Assert.Equal(8,ReadInt16(bytes,16));
+            Assert.Equal(0,ReadInt16(bytes,18));
+            Assert.Equal(1,ReadInt16(bytes,32));
+            Assert.Equal(8,ReadInt16(bytes,34));
             Assert.Equal((short)TwPixelType.Gray,ReadInt16(bytes,38));
         }
 
@@ -196,10 +198,11 @@ namespace Saraff.Twain.DS.BitmapSource.Tests {
                 YResolution=96f
             });
 
-            Assert.Equal(3,ReadInt16(bytes,16));
+            Assert.Equal(16,ReadInt16(bytes,16));
             Assert.Equal(16,ReadInt16(bytes,18));
             Assert.Equal(16,ReadInt16(bytes,20));
-            Assert.Equal(16,ReadInt16(bytes,22));
+            Assert.Equal(0,ReadInt16(bytes,22));
+            Assert.Equal(3,ReadInt16(bytes,32));
             Assert.Equal(48,ReadInt16(bytes,34));
         }
 
@@ -217,10 +220,22 @@ namespace Saraff.Twain.DS.BitmapSource.Tests {
                 YResolution=96f
             });
 
-            Assert.Equal(1,ReadInt16(bytes,16));
-            Assert.Equal(4,ReadInt16(bytes,18));
+            Assert.Equal(4,ReadInt16(bytes,16));
+            Assert.Equal(0,ReadInt16(bytes,18));
+            Assert.Equal(1,ReadInt16(bytes,32));
             Assert.Equal(4,ReadInt16(bytes,34));
             Assert.Equal((short)TwPixelType.Palette,ReadInt16(bytes,38));
+        }
+
+        [Fact]
+        public void SetupFileXferLayoutMatchesTwain24() {
+            var _type=typeof(DataSource).Assembly.GetType("Saraff.Twain.DS.TwSetupFileXfer",true);
+
+            Assert.NotNull(_type);
+            Assert.Equal(260,Marshal.SizeOf(_type));
+            Assert.Equal(0,(int)Marshal.OffsetOf(_type,"FileName"));
+            Assert.Equal(256,(int)Marshal.OffsetOf(_type,"Format"));
+            Assert.Equal(258,(int)Marshal.OffsetOf(_type,"VrefNum"));
         }
 
         [Fact]
