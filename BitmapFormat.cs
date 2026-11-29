@@ -45,6 +45,30 @@ namespace Saraff.Twain.DS.BitmapSource {
             1,
             false);
 
+        public static readonly BitmapFormat Palette1=new BitmapFormat(
+            TwPixelType.Palette,
+            1,
+            new short[] { 1 },
+            1,
+            1,
+            false);
+
+        public static readonly BitmapFormat Palette4=new BitmapFormat(
+            TwPixelType.Palette,
+            4,
+            new short[] { 4 },
+            1,
+            1,
+            false);
+
+        public static readonly BitmapFormat Palette8=new BitmapFormat(
+            TwPixelType.Palette,
+            8,
+            new short[] { 8 },
+            1,
+            1,
+            false);
+
         public TwPixelType PixelType {
             get;
         }
@@ -70,10 +94,10 @@ namespace Saraff.Twain.DS.BitmapSource {
         }
 
         public int GetRowBytes(int width) {
-            return checked(width*this.BytesPerPixel);
+            return checked((int)(((long)width*this.BitsPerPixel+7)/8));
         }
 
-        public static BitmapFormat FromBitmap(Bitmap bitmap) {
+        public static BitmapFormat FromBitmap(Bitmap bitmap, TwPixelType requestedPixelType) {
             if(bitmap==null) {
                 throw new ArgumentNullException(nameof(bitmap));
             }
@@ -83,7 +107,20 @@ namespace Saraff.Twain.DS.BitmapSource {
                     return Rgb24;
                 case PixelFormat.Format48bppRgb:
                     return Rgb48;
+                case PixelFormat.Format1bppIndexed:
+                    if(requestedPixelType==TwPixelType.Palette) {
+                        return Palette1;
+                    }
+                    break;
+                case PixelFormat.Format4bppIndexed:
+                    if(requestedPixelType==TwPixelType.Palette) {
+                        return Palette4;
+                    }
+                    break;
                 case PixelFormat.Format8bppIndexed:
+                    if(requestedPixelType==TwPixelType.Palette) {
+                        return Palette8;
+                    }
                     if(BitmapNormalizer.IsIdentityGrayscale(bitmap)) {
                         return Gray8;
                     }

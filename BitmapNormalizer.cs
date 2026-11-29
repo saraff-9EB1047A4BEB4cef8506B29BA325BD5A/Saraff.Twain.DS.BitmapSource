@@ -8,8 +8,16 @@ namespace Saraff.Twain.DS.BitmapSource {
     internal static class BitmapNormalizer {
 
         public static Bitmap Prepare(Bitmap source, TwPixelType requestedPixelType) {
+            return Prepare(source,requestedPixelType,0);
+        }
+
+        public static Bitmap Prepare(Bitmap source, TwPixelType requestedPixelType, int requestedBitDepth) {
             if(source==null) {
                 throw new ArgumentNullException(nameof(source));
+            }
+
+            if(requestedPixelType==TwPixelType.Palette) {
+                return ToIndexed(source,GetPaletteDepth(source,requestedBitDepth));
             }
 
             if(requestedPixelType==TwPixelType.Gray) {
@@ -67,6 +75,32 @@ namespace Saraff.Twain.DS.BitmapSource {
             } catch {
                 result.Dispose();
                 throw;
+            }
+        }
+
+        public static Bitmap ToIndexed(Bitmap source, int bitsPerPixel) {
+            if(source==null) {
+                throw new ArgumentNullException(nameof(source));
+            }
+
+            var pixelFormat=GetIndexedFormat(bitsPerPixel);
+            if(source.PixelFormat==pixelFormat) {
+                return source;
+            }
+
+            var rgb=source.PixelFormat==PixelFormat.Format24bppRgb?source:ToRgb24(source);
+            try {
+                var result=rgb.Clone(
+                    new Rectangle(0,0,rgb.Width,rgb.Height),
+                    pixelFormat);
+                if(source.HorizontalResolution>0 && source.VerticalResolution>0) {
+                    result.SetResolution(source.HorizontalResolution,source.VerticalResolution);
+                }
+                return result;
+            } finally {
+                if(!ReferenceEquals(rgb,source)) {
+                    rgb.Dispose();
+                }
             }
         }
 
@@ -156,6 +190,34 @@ namespace Saraff.Twain.DS.BitmapSource {
             } catch {
                 result.Dispose();
                 throw;
+            }
+        }
+
+        private static int GetPaletteDepth(Bitmap source, int requestedBitDepth) {
+            if(requestedBitDepth==1 || requestedBitDepth==4 || requestedBitDepth==8) {
+                return requestedBitDepth;
+            }
+
+            switch(source.PixelFormat) {
+                case PixelFormat.Format1bppIndexed:
+                    return 1;
+                case PixelFormat.Format4bppIndexed:
+                    return 4;
+                case PixelFormat.Format8bppIndexed:
+                    return 8;
+            }
+
+            return 8;
+        }
+
+        private static PixelFormat GetIndexedFormat(int bitsPerPixel) {
+            switch(bitsPerPixel) {
+                case 1:
+                    return PixelFormat.Format1bppIndexed;
+                case 4:
+                    return PixelFormat.Format4bppIndexed;
+                default:
+                    return PixelFormat.Format8bppIndexed;
             }
         }
 

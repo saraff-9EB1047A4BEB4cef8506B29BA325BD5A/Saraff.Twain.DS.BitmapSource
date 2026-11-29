@@ -18,7 +18,7 @@ PM> Install-Package Saraff.Twain.DS.BitmapSource
 | `net8.0-windows` | Yes |
 | `net5.0-windows` | No, use `net8.0-windows` or `net48` |
 
-The package depends on `Saraff.Twain.DS 1.2.0`. Version 2.0.0 removes the `net5.0-windows` target and changes the assembly version to `2.0.0.0`; rebuild consumers against the new package.
+The package depends on `Saraff.Twain.DS 1.2.0`. Version 2.0.0 removes the `net5.0-windows` target and changes the assembly version to `2.0.0.0`; rebuild consumers against the new package. Version 2.1.0 adds `DAT_PALETTE8` support for 1, 4 and 8 bits per pixel.
 
 ## Usage
 
@@ -37,11 +37,29 @@ public sealed class SampleDataSource : BitmapDataSource {
 
 A production Data Source also needs the usual TWAIN entry point and capability attributes provided by `Saraff.Twain.DS`. See the [Saraff.Twain.DS wiki](https://saraff-9eb1047a4beb4cef8506b29ba325bd5a.github.io/sarafftwainds/wiki/) for a complete example.
 
+To enable palette transfer, declare `TwPixelType.Palette` on the concrete Data Source and expose bit depths 1, 4 and 8 through `ICAP_BITDEPTH`. `PixelTypeAttribute` is not inherited, so the attribute must be applied to the concrete class:
+
+```csharp
+[PixelType(TwPixelType.RGB, TwPixelType.Gray, TwPixelType.Palette)]
+public sealed class SampleDataSource : BitmapDataSource {
+    public SampleDataSource() {
+        this[TwCap.BitDepth].Value=new ushort[] { 1,4,8,24 };
+        this[TwCap.BitDepth].Value=(DefaultValue<ushort>)8;
+    }
+}
+```
+
+For 1-bit palette transfer, `ICAP_BITORDER` defaults to `TWBO_MSBFIRST`. To allow `TWBO_LSBFIRST`, add `[LsbFirstSupported]` to the concrete Data Source; the Source reverses the bits of each row during memory transfer.
+
 ## Transfer behavior
 
-- Native and memory transfers support `24bppRgb`, `48bppRgb` and identity-grayscale `8bppIndexed`.
-- A grayscale request is converted to `8bpp` grayscale; other formats are converted to `24bppRgb`.
-- Bilevel and palette requests are transferred as `24bppRgb` because palette transfer (`DAT_PALETTE8`) is not provided by the base `ImageDataSource`.
+- Native and memory transfers support `24bppRgb`, `48bppRgb`, identity-grayscale `8bppIndexed` and palette `1bppIndexed`, `4bppIndexed`, `8bppIndexed`.
+- A grayscale request is converted to `8bpp` grayscale; a palette request uses the requested bit depth (1, 4 or 8), preserving the source depth when `ICAP_BITDEPTH` is not a palette depth; other formats are converted to `24bppRgb`.
+- Palette images are transferred through memory as packed indices with `BytesPerRow = ceil(width * bits / 8)`. The palette is reported by `DG_IMAGE / DAT_PALETTE8` for `MSG_GET` and `MSG_GETDEFAULT`; `MSG_SET` and `MSG_RESET` return `TWRC_FAILURE` / `TWCC_BADPROTOCOL`.
+- `TW_PALETTE8.NumColors` is 2, 16 or 256 depending on the palette bit depth.
+- `MSG_GET` returns the palette of the last acquired image and falls back to a depth-appropriate default palette before the first acquisition.
+- Native BMP transfers and file transfers embed the palette in the image format itself; `ICAP_BITORDER` applies only to 1-bit memory transfers.
+- Bilevel requests are transferred as `24bppRgb`.
 - File transfer supports BMP, JPEG, PNG and TIFF. EXIF and multi-page TIFF are not supported.
 - The memory transfer buffer is raised automatically when one image row does not fit into the default buffer.
 - `ICAP_XFERCOUNT = -1` is supported. The indeterminate series ends when `Acquire()` returns `null` after a transfer; the source calls `EndOfXfers()` and returns to state 5.

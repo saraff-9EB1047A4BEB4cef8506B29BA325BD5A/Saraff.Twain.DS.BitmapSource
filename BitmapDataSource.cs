@@ -13,6 +13,7 @@ namespace Saraff.Twain.DS.BitmapSource {
     /// Source software and do not need to be shipped by applications.
     /// </summary>
     /// <seealso cref="Saraff.Twain.DS.ImageDataSource" />
+    [SupportedDataCodes(TwDAT.Palette8)]
     public abstract class BitmapDataSource:ImageDataSource {
         private static readonly IReadOnlyDictionary<TwFF, ImageFormat> _fileFormats=
             new Dictionary<TwFF, ImageFormat> {
@@ -24,6 +25,28 @@ namespace Saraff.Twain.DS.BitmapSource {
 
         private Bitmap _currentImage;
         private BitmapReader _bitmapReader;
+        private BitmapFormat _currentFormat;
+        private Color[] _palette;
+        private bool _reverseBits;
+
+        /// <summary>
+        /// Invoked to processing a TWAIN operations (Triplets).
+        /// </summary>
+        /// <param name="dg">The Data Group of the operation triplet.</param>
+        /// <param name="dat">The Data Argument Type of the operation triplet.</param>
+        /// <param name="msg">The Message of the operation triplet.</param>
+        /// <param name="data">The data parameter is a pointer to the data that will be used according to the action specified by the operation triplet.</param>
+        /// <returns>
+        /// TWAIN Return Codes.
+        /// </returns>
+        /// <exception cref="DataSourceException">
+        /// </exception>
+        protected override TwRC OnProcessRequest(TwDG dg, TwDAT dat, TwMSG msg, IntPtr data) {
+            if(dg==TwDG.Image && dat==TwDAT.Palette8) {
+                return this._PaletteProcessRequest(msg, data);
+            }
+            return base.OnProcessRequest(dg, dat, msg, data);
+        }
 
         /// <summary>
         /// Causes the transfer of an image’s data from the Source to the application, via the Native transfer
@@ -154,6 +177,15 @@ namespace Saraff.Twain.DS.BitmapSource {
         /// <returns>The bitmap image.</returns>
         protected abstract Bitmap Acquire();
 
+        /// <summary>
+        /// Gets the palette that is reported before an image is acquired.
+        /// </summary>
+        /// <param name="bitsPerPixel">The palette bit depth: 1, 4 or 8.</param>
+        /// <returns>The default palette.</returns>
+        protected virtual Color[] GetDefaultPalette(int bitsPerPixel) {
+            return TwPalette8.CreateDefaultColors(bitsPerPixel);
+        }
+
         private Bitmap _GetCurrentImage() {
             if(this._currentImage==null) {
                 throw new DataSourceException(TwRC.Failure,TwCC.Bummer,"The image has not been acquired.");
@@ -164,7 +196,7 @@ namespace Saraff.Twain.DS.BitmapSource {
         private BitmapReader _GetBitmapReader() {
             if(this._bitmapReader==null) {
                 var image=this._GetCurrentImage();
-                this._bitmapReader=new BitmapReader(image,BitmapFormat.FromBitmap(image));
+                this._bitmapReader=new BitmapReader(image,this._currentFormat,this._reverseBits);
             }
             return this._bitmapReader;
         }
@@ -187,15 +219,21 @@ namespace Saraff.Twain.DS.BitmapSource {
             Bitmap image=null;
             var sourceDisposed=false;
             try {
-                image=BitmapNormalizer.Prepare(source,this._GetRequestedPixelType());
+                var requestedPixelType=this._GetRequestedPixelType();
+                var requestedBitDepth=this._GetRequestedBitDepth();
+                image=BitmapNormalizer.Prepare(source,requestedPixelType,requestedBitDepth);
                 if(!ReferenceEquals(image,source)) {
                     source.Dispose();
                     sourceDisposed=true;
                 }
 
+                var format=BitmapFormat.FromBitmap(image,requestedPixelType);
                 this._currentImage=image;
-                this.XferEnvironment.ImageInfo=this._CreateImageInfo(image);
-                this._UpdateMemXferBufferSize(image);
+                this._currentFormat=format;
+                this._palette=CopyPalette(image,format);
+                this._reverseBits=format.BitsPerPixel==1 && this._GetRequestedBitOrder()==TwBO.LsbFirst;
+                this.XferEnvironment.ImageInfo=this._CreateImageInfo(image,format);
+                this._UpdateMemXferBufferSize(image,format);
             } catch(Exception ex) {
                 if(image!=null && !ReferenceEquals(image,source)) {
                     image.Dispose();
@@ -204,6 +242,7 @@ namespace Saraff.Twain.DS.BitmapSource {
                     source.Dispose();
                 }
                 this._currentImage=null;
+                this._currentFormat=null;
                 if(ex is DataSourceException) {
                     throw;
                 }
@@ -213,8 +252,7 @@ namespace Saraff.Twain.DS.BitmapSource {
             return true;
         }
 
-        private ImageInfo _CreateImageInfo(Bitmap image) {
-            var format=BitmapFormat.FromBitmap(image);
+        private ImageInfo _CreateImageInfo(Bitmap image, BitmapFormat format) {
             return new ImageInfo {
                 BitsPerPixel=format.BitsPerPixel,
                 BitsPerSample=(short[])format.BitsPerSample.Clone(),
@@ -228,8 +266,7 @@ namespace Saraff.Twain.DS.BitmapSource {
             };
         }
 
-        private void _UpdateMemXferBufferSize(Bitmap image) {
-            var format=BitmapFormat.FromBitmap(image);
+        private void _UpdateMemXferBufferSize(Bitmap image, BitmapFormat format) {
             var rowBytes=(long)format.GetRowBytes(image.Width);
             var required=rowBytes*2;
             if(required>uint.MaxValue) {
@@ -251,15 +288,91 @@ namespace Saraff.Twain.DS.BitmapSource {
             }
         }
 
+        private int _GetRequestedBitDepth() {
+            try {
+                return (ushort)this[TwCap.BitDepth].Value;
+            } catch {
+                return 0;
+            }
+        }
+
+        private TwBO _GetRequestedBitOrder() {
+            try {
+                return (TwBO)this[TwCap.BitOrder].Value;
+            } catch {
+                return TwBO.MsbFirst;
+            }
+        }
+
+        private int _GetPaletteDepth() {
+            var bitsPerPixel=this._GetRequestedBitDepth();
+            if(bitsPerPixel==1 || bitsPerPixel==4 || bitsPerPixel==8) {
+                return bitsPerPixel;
+            }
+            if(this._currentFormat!=null && this._currentFormat.PixelType==TwPixelType.Palette) {
+                return this._currentFormat.BitsPerPixel;
+            }
+            return 8;
+        }
+
+        private Color[] _GetPalette(bool current) {
+            if(current && this._palette!=null) {
+                return this._palette;
+            }
+
+            var bitsPerPixel=this._GetPaletteDepth();
+            var count=1<<bitsPerPixel;
+            var palette=this.GetDefaultPalette(bitsPerPixel);
+            if(palette!=null && palette.Length==count) {
+                return palette;
+            }
+
+            var result=new Color[count];
+            if(palette!=null) {
+                Array.Copy(palette,result,Math.Min(palette.Length,count));
+            }
+            return result;
+        }
+
+        private TwRC _PaletteProcessRequest(TwMSG msg, IntPtr data) {
+            switch(msg) {
+                case TwMSG.Get:
+                    Marshal.StructureToPtr(
+                        TwPalette8.FromColors(this._GetPalette(true)),
+                        data,
+                        false);
+                    return TwRC.Success;
+                case TwMSG.GetDefault:
+                    Marshal.StructureToPtr(
+                        TwPalette8.FromColors(this._GetPalette(false)),
+                        data,
+                        false);
+                    return TwRC.Success;
+            }
+            throw new DataSourceException(TwRC.Failure,TwCC.BadProtocol);
+        }
+
         private void _ResetTransfer() {
             if(this._bitmapReader!=null) {
                 this._bitmapReader.Dispose();
                 this._bitmapReader=null;
             }
+            this._currentFormat=null;
+            this._reverseBits=false;
             if(this._currentImage!=null) {
                 this._currentImage.Dispose();
                 this._currentImage=null;
             }
+        }
+
+        private static Color[] CopyPalette(Bitmap image, BitmapFormat format) {
+            if(format.PixelType!=TwPixelType.Palette) {
+                return null;
+            }
+            var entries=image.Palette.Entries;
+            var result=new Color[Math.Min(1<<format.BitsPerPixel,TwPalette8.MaxColors)];
+            Array.Copy(entries,result,Math.Min(entries.Length,result.Length));
+            return result;
         }
 
         private static float NormalizeResolution(float value) {

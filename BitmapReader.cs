@@ -6,13 +6,16 @@ using System.Runtime.InteropServices;
 namespace Saraff.Twain.DS.BitmapSource {
 
     internal sealed class BitmapReader:IDisposable {
+        private static readonly byte[] _reverseBitsTable=CreateReverseBitsTable();
+
         private readonly Bitmap _bitmap;
         private readonly BitmapData _bitmapData;
         private readonly BitmapFormat _format;
         private readonly int _rowBytes;
+        private readonly bool _reverseBits;
         private bool _disposed;
 
-        public BitmapReader(Bitmap bitmap, BitmapFormat format) {
+        public BitmapReader(Bitmap bitmap, BitmapFormat format, bool reverseBits=false) {
             if(bitmap==null) {
                 throw new ArgumentNullException(nameof(bitmap));
             }
@@ -23,6 +26,7 @@ namespace Saraff.Twain.DS.BitmapSource {
             this._bitmap=bitmap;
             this._format=format;
             this._rowBytes=format.GetRowBytes(bitmap.Width);
+            this._reverseBits=reverseBits;
             this._bitmapData=bitmap.LockBits(
                 new Rectangle(0,0,bitmap.Width,bitmap.Height),
                 ImageLockMode.ReadOnly,
@@ -72,6 +76,9 @@ namespace Saraff.Twain.DS.BitmapSource {
                 if(this._format.ReverseChannels) {
                     ReverseChannels(result,offset,this._bitmap.Width);
                 }
+                if(this._reverseBits) {
+                    ReverseBits(result,offset,this._rowBytes);
+                }
             }
 
             this.RowsOffset+=count;
@@ -103,6 +110,26 @@ namespace Saraff.Twain.DS.BitmapSource {
                     }
                 }
             }
+        }
+
+        private static void ReverseBits(byte[] buffer, int offset, int count) {
+            for(var i=0; i<count; i++) {
+                buffer[offset+i]=_reverseBitsTable[buffer[offset+i]];
+            }
+        }
+
+        private static byte[] CreateReverseBitsTable() {
+            var result=new byte[256];
+            for(var value=0; value<256; value++) {
+                var reversed=0;
+                for(var bit=0; bit<8; bit++) {
+                    if((value&(1<<bit))!=0) {
+                        reversed|=1<<(7-bit);
+                    }
+                }
+                result[value]=(byte)reversed;
+            }
+            return result;
         }
 
         private IntPtr _RowAddress(int row) {

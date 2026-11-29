@@ -10,7 +10,7 @@ namespace Saraff.Twain.DS.BitmapSource.Tests {
         [Fact]
         public void FromBitmap_Rgb24_ReturnsRgbFormat() {
             using(var bitmap=new Bitmap(2,2,PixelFormat.Format24bppRgb)) {
-                var format=BitmapFormat.FromBitmap(bitmap);
+                var format=BitmapFormat.FromBitmap(bitmap,TwPixelType.RGB);
 
                 Assert.Equal(TwPixelType.RGB,format.PixelType);
                 Assert.Equal(24,format.BitsPerPixel);
@@ -23,7 +23,7 @@ namespace Saraff.Twain.DS.BitmapSource.Tests {
         [Fact]
         public void FromBitmap_Rgb48_ReturnsRgb48Format() {
             using(var bitmap=new Bitmap(1,1,PixelFormat.Format48bppRgb)) {
-                var format=BitmapFormat.FromBitmap(bitmap);
+                var format=BitmapFormat.FromBitmap(bitmap,TwPixelType.RGB);
 
                 Assert.Equal(TwPixelType.RGB,format.PixelType);
                 Assert.Equal(48,format.BitsPerPixel);
@@ -36,7 +36,7 @@ namespace Saraff.Twain.DS.BitmapSource.Tests {
         [Fact]
         public void FromBitmap_IdentityGray8_ReturnsGrayFormat() {
             using(var bitmap=CreateGray8Bitmap()) {
-                var format=BitmapFormat.FromBitmap(bitmap);
+                var format=BitmapFormat.FromBitmap(bitmap,TwPixelType.Gray);
 
                 Assert.Equal(TwPixelType.Gray,format.PixelType);
                 Assert.Equal(8,format.BitsPerPixel);
@@ -53,8 +53,81 @@ namespace Saraff.Twain.DS.BitmapSource.Tests {
                 palette.Entries[0]=Color.Red;
                 bitmap.Palette=palette;
 
-                Assert.Throws<System.NotSupportedException>(() => BitmapFormat.FromBitmap(bitmap));
+                Assert.Throws<System.NotSupportedException>(() => BitmapFormat.FromBitmap(bitmap,TwPixelType.RGB));
             }
+        }
+
+        [Fact]
+        public void FromBitmap_ColoredIndexed_Palette_ReturnsPaletteFormat() {
+            using(var bitmap=new Bitmap(1,1,PixelFormat.Format8bppIndexed)) {
+                var palette=bitmap.Palette;
+                palette.Entries[0]=Color.Red;
+                bitmap.Palette=palette;
+
+                var format=BitmapFormat.FromBitmap(bitmap,TwPixelType.Palette);
+
+                Assert.Equal(TwPixelType.Palette,format.PixelType);
+                Assert.Equal(8,format.BitsPerPixel);
+                Assert.Equal(new short[] { 8 },format.BitsPerSample);
+                Assert.Equal(1,format.BytesPerPixel);
+                Assert.False(format.ReverseChannels);
+            }
+        }
+
+        [Fact]
+        public void FromBitmap_IdentityGray8_Palette_ReturnsPaletteFormat() {
+            using(var bitmap=CreateGray8Bitmap()) {
+                var format=BitmapFormat.FromBitmap(bitmap,TwPixelType.Palette);
+
+                Assert.Equal(TwPixelType.Palette,format.PixelType);
+                Assert.Equal(8,format.BitsPerPixel);
+            }
+        }
+
+        [Fact]
+        public void FromBitmap_Indexed1_Palette_ReturnsPalette1Format() {
+            using(var bitmap=CreateIndexedBitmap(PixelFormat.Format1bppIndexed,Color.Black,Color.White)) {
+                var format=BitmapFormat.FromBitmap(bitmap,TwPixelType.Palette);
+
+                Assert.Equal(TwPixelType.Palette,format.PixelType);
+                Assert.Equal(1,format.BitsPerPixel);
+                Assert.Equal(new short[] { 1 },format.BitsPerSample);
+            }
+        }
+
+        [Fact]
+        public void FromBitmap_Indexed4_Palette_ReturnsPalette4Format() {
+            using(var bitmap=CreateIndexedBitmap(PixelFormat.Format4bppIndexed,Color.Black,Color.White)) {
+                var format=BitmapFormat.FromBitmap(bitmap,TwPixelType.Palette);
+
+                Assert.Equal(TwPixelType.Palette,format.PixelType);
+                Assert.Equal(4,format.BitsPerPixel);
+                Assert.Equal(new short[] { 4 },format.BitsPerSample);
+            }
+        }
+
+        [Theory]
+        [InlineData(1,1,1)]
+        [InlineData(7,1,1)]
+        [InlineData(8,1,1)]
+        [InlineData(9,1,2)]
+        [InlineData(1,4,1)]
+        [InlineData(2,4,1)]
+        [InlineData(3,4,2)]
+        public void GetRowBytes_PaletteFormats_ReturnsPackedRows(int width, int bitsPerPixel, int expected) {
+            var format=bitsPerPixel==1?BitmapFormat.Palette1:BitmapFormat.Palette4;
+
+            Assert.Equal(expected,format.GetRowBytes(width));
+        }
+
+        internal static Bitmap CreateIndexedBitmap(PixelFormat format, params Color[] colors) {
+            var bitmap=new Bitmap(4,1,format);
+            var palette=bitmap.Palette;
+            for(var i=0; i<colors.Length && i<palette.Entries.Length; i++) {
+                palette.Entries[i]=colors[i];
+            }
+            bitmap.Palette=palette;
+            return bitmap;
         }
 
         internal static Bitmap CreateGray8Bitmap() {
