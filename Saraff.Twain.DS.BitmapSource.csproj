@@ -12,6 +12,8 @@
     <Description>Simplifies the creation of a Data Source, if it returns a bitmap.</Description>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
     <EnablePackageValidation>true</EnablePackageValidation>
     <PackageValidationBaselineVersion>1.0.5-rc755</PackageValidationBaselineVersion>
   </PropertyGroup>

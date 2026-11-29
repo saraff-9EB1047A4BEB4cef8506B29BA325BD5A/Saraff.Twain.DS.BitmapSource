@@ -35,21 +35,63 @@ jobs:
       - name: Show SDK
         run: dotnet --info
 
+      - name: Determine package version
+        id: version
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $version = $env:GITHUB_REF_NAME -replace '^v', ''
+          } else {
+            $version = (dotnet msbuild Saraff.Twain.DS.BitmapSource.csproj -getProperty:Version -nologo).Trim()
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
       - name: Restore
         run: dotnet restore Saraff.Twain.DS.BitmapSource.sln
 
       - name: Build
-        run: dotnet build Saraff.Twain.DS.BitmapSource.sln -c Release --no-restore
+        run: dotnet build Saraff.Twain.DS.BitmapSource.sln -c Release --no-restore -p:Version=${{ steps.version.outputs.version }}
 
       - name: Test
         run: dotnet test Saraff.Twain.DS.BitmapSource.sln -c Release --no-build
 
       - name: Pack
-        run: dotnet pack Saraff.Twain.DS.BitmapSource.csproj -c Release --no-build -o artifacts
+        run: dotnet pack Saraff.Twain.DS.BitmapSource.csproj -c Release --no-build -o artifacts -p:Version=${{ steps.version.outputs.version }}
 
       - uses: actions/upload-artifact@v4
         with:
           name: nuget
-          path: artifacts/*.nupkg
+          path: |
+            artifacts/*.nupkg
+            artifacts/*.snupkg
           if-no-files-found: error
           retention-days: 14
+
+  publish:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: nuget
+          path: artifacts
+
+      - name: NuGet login (OIDC -> short-lived API key)
+        id: login
+        uses: NuGet/login@v1
+        with:
+          user: ${{ vars.NUGET_USER || 'SARAFF' }}
+
+      - name: NuGet push
+        shell: pwsh
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: |
+          dotnet nuget push "artifacts/*.nupkg" --api-key $env:NUGET_API_KEY --source https://api.nuget.org/v3/index.json --skip-duplicate
+          dotnet nuget push "artifacts/*.snupkg" --api-key $env:NUGET_API_KEY --source https://api.nuget.org/v3/index.json --skip-duplicate
