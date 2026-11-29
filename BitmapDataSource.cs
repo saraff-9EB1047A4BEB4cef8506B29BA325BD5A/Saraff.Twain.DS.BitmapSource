@@ -1,10 +1,9 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.Text;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
+using System.Runtime.InteropServices;
 
 namespace Saraff.Twain.DS.BitmapSource {
 
@@ -15,6 +14,14 @@ namespace Saraff.Twain.DS.BitmapSource {
     /// </summary>
     /// <seealso cref="Saraff.Twain.DS.ImageDataSource" />
     public abstract class BitmapDataSource:ImageDataSource {
+        private static readonly IReadOnlyDictionary<TwFF, ImageFormat> _fileFormats=
+            new Dictionary<TwFF, ImageFormat> {
+                { TwFF.Bmp, ImageFormat.Bmp },
+                { TwFF.Jfif, ImageFormat.Jpeg },
+                { TwFF.Png, ImageFormat.Png },
+                { TwFF.Tiff, ImageFormat.Tiff }
+            };
+
         private Bitmap _currentImage;
         private BitmapReader _bitmapReader;
 
@@ -29,7 +36,11 @@ namespace Saraff.Twain.DS.BitmapSource {
         /// A image to transfer.
         /// </returns>
         protected override Image OnImageNativeXfer() {
-            return this._currentImage;
+            var image=this._GetCurrentImage();
+            if(image.PixelFormat==PixelFormat.Format48bppRgb) {
+                return BitmapNormalizer.ToRgb24(image);
+            }
+            return image;
         }
 
         /// <summary>
@@ -47,19 +58,33 @@ namespace Saraff.Twain.DS.BitmapSource {
         /// </returns>
         /// <exception cref="System.NotSupportedException"></exception>
         protected override ImageMemXfer OnImageMemXfer(long length, bool isMemFile) {
-            if(!isMemFile) {
-                return new ImageMemXfer {
-                    YOffset=(uint)this._BitmapReader.RowsOffset,
-                    XOffset=0U,
-                    BytesPerRow=(uint)this._BitmapReader.BitmapStream.BitmapData.Stride,
-                    Compression=this.XferEnvironment.ImageInfo.Compression,
-                    ImageData=this._BitmapReader.ReadRows((int)(length/this._BitmapReader.BitmapStream.BitmapData.Stride)),
-                    Columns=(uint)this._currentImage.Width,
-                    Rows=(uint)this._BitmapReader.RowsAffected,
-                    IsXferDone=this._BitmapReader.RowsOffset==this._BitmapReader.BitmapStream.BitmapData.Height
-                };
+            if(isMemFile) {
+                throw new NotSupportedException();
             }
-            throw new NotSupportedException();
+
+            var reader=this._GetBitmapReader();
+            if(length<reader.BytesPerRow) {
+                throw new DataSourceException(
+                    TwRC.Failure,
+                    TwCC.BadValue,
+                    "The memory transfer buffer is smaller than one row of the image.");
+            }
+
+            var offset=reader.RowsOffset;
+            var rows=(int)Math.Min((long)int.MaxValue,length/reader.BytesPerRow);
+            var data=reader.ReadRows(rows);
+            var rowsAffected=reader.RowsAffected;
+
+            return new ImageMemXfer {
+                YOffset=(uint)offset,
+                XOffset=0U,
+                BytesPerRow=(uint)reader.BytesPerRow,
+                Compression=TwCompression.None,
+                ImageData=data,
+                Columns=(uint)this._GetCurrentImage().Width,
+                Rows=(uint)rowsAffected,
+                IsXferDone=reader.IsDone
+            };
         }
 
         /// <summary>
@@ -67,17 +92,29 @@ namespace Saraff.Twain.DS.BitmapSource {
         /// disk-file transfer mechanism. It causes the transfer to begin.
         /// </summary>
         protected override void OnImageFileXfer() {
-            using(var _stream=File.Open(this.XferEnvironment.FileXferName,FileMode.Create)) {
-                this._currentImage.Save(
-                    _stream,
-                    new Dictionary<TwFF,ImageFormat> {
-                        {TwFF.Bmp,ImageFormat.Bmp},
-                        {TwFF.Exif,ImageFormat.Exif},
-                        {TwFF.Jfif,ImageFormat.Jpeg},
-                        {TwFF.Png,ImageFormat.Png},
-                        {TwFF.Tiff,ImageFormat.Tiff},
-                        {TwFF.TiffMulti,ImageFormat.Tiff}
-                    }[this.XferEnvironment.FileXferFormat]);
+            var format=this.XferEnvironment.FileXferFormat;
+            if(!_fileFormats.TryGetValue(format,out var imageFormat)) {
+                throw new DataSourceException(
+                    TwRC.Failure,
+                    TwCC.BadValue,
+                    string.Format("File transfer format {0} is not supported.",format));
+            }
+
+            var image=this._GetCurrentImage();
+            Bitmap converted=null;
+            try {
+                if(format==TwFF.Bmp && image.PixelFormat==PixelFormat.Format48bppRgb) {
+                    converted=BitmapNormalizer.ToRgb24(image);
+                    image=converted;
+                }
+
+                using(var stream=File.Open(this.XferEnvironment.FileXferName,FileMode.Create,FileAccess.Write,FileShare.None)) {
+                    image.Save(stream,imageFormat);
+                }
+            } catch(Exception ex) when(ex is ArgumentException || ex is ExternalException) {
+                throw new DataSourceException(TwRC.Failure,TwCC.Bummer,ex.Message);
+            } finally {
+                converted?.Dispose();
             }
         }
 
@@ -85,10 +122,7 @@ namespace Saraff.Twain.DS.BitmapSource {
         /// Invoked to indicate that the Source has data that is ready to be transferred.
         /// </summary>
         protected override void OnXferReady() {
-            if(this.XferEnvironment.PendingXfers==0) {
-                this.XferEnvironment.PendingXfers=(ushort)Math.Abs((short)this[TwCap.XferCount].Value);
-            }
-            this._Acquire();
+            this._Acquire(false);
 
             base.OnXferReady();
         }
@@ -97,9 +131,9 @@ namespace Saraff.Twain.DS.BitmapSource {
         /// Invoked at the end of every transfer to signal that the application has received all the data it expected.
         /// </summary>
         protected override void OnEndXfer() {
-            this._Dispose();
-            if(this.XferEnvironment.PendingXfers>0) {
-                this._Acquire();
+            this._ResetTransfer();
+            if(this.XferEnvironment.PendingXfersIndeterminate || this.XferEnvironment.PendingXfers>0) {
+                this._Acquire(true);
             }
 
             base.OnEndXfer();
@@ -109,16 +143,9 @@ namespace Saraff.Twain.DS.BitmapSource {
         /// Invoked when the pending transfers discarded.
         /// </summary>
         protected override void OnResetXfer() {
-            this._Dispose();
+            this._ResetTransfer();
 
             base.OnResetXfer();
-        }
-
-        private void _Dispose() {
-            if(this._currentImage!=null) {
-                this._currentImage.Dispose();
-                this._currentImage=null;
-            }
         }
 
         /// <summary>
@@ -127,45 +154,116 @@ namespace Saraff.Twain.DS.BitmapSource {
         /// <returns>The bitmap image.</returns>
         protected abstract Bitmap Acquire();
 
-        private void _Acquire() {
-            this._BitmapReader=null;
-            this._currentImage=this.Acquire();
-
-            #region ImageInfo
-
-            this.XferEnvironment.ImageInfo=new ImageInfo {
-                BitsPerPixel=(short)Image.GetPixelFormatSize(this._currentImage.PixelFormat),
-                BitsPerSample=new Dictionary<PixelFormat, short[]> {
-                    {PixelFormat.Format1bppIndexed,new short[] { 1 }},
-                    {PixelFormat.Format4bppIndexed,new short[] { 4 }},
-                    {PixelFormat.Format8bppIndexed,new short[] { 8 }},
-                    {PixelFormat.Format24bppRgb,new short[] { 8, 8, 8 }},
-                    {PixelFormat.Format48bppRgb,new short[] { 16, 16, 16 }}}[this._currentImage.PixelFormat],
-                Compression=TwCompression.None,
-                ImageLength=this._currentImage.Height,
-                ImageWidth=this._currentImage.Width,
-                PixelType=(TwPixelType)this[TwCap.IPixelType].Value,
-                Planar=false,
-                XResolution=this._currentImage.HorizontalResolution,
-                YResolution=this._currentImage.VerticalResolution
-            };
-
-            #endregion
+        private Bitmap _GetCurrentImage() {
+            if(this._currentImage==null) {
+                throw new DataSourceException(TwRC.Failure,TwCC.Bummer,"The image has not been acquired.");
+            }
+            return this._currentImage;
         }
 
-        private BitmapReader _BitmapReader {
-            get {
-                return this._bitmapReader??(this._bitmapReader=this._currentImage.CreateReader(this.XferEnvironment.ImageInfo));
+        private BitmapReader _GetBitmapReader() {
+            if(this._bitmapReader==null) {
+                var image=this._GetCurrentImage();
+                this._bitmapReader=new BitmapReader(image,BitmapFormat.FromBitmap(image));
             }
-            set {
-                if(value!=null) {
-                    throw new ArgumentException();
+            return this._bitmapReader;
+        }
+
+        private bool _Acquire(bool allowEndOfXfers) {
+            this._ResetTransfer();
+
+            var source=this.Acquire();
+            if(source==null) {
+                if(allowEndOfXfers && this.XferEnvironment.PendingXfersIndeterminate) {
+                    this.EndOfXfers();
+                    return false;
                 }
-                if(this._bitmapReader!=null) {
-                    this._bitmapReader.Dispose();
-                    this._bitmapReader=null;
+                if(allowEndOfXfers && this.XferEnvironment.PendingXfers==0) {
+                    return false;
                 }
+                throw new DataSourceException(TwRC.Failure,TwCC.Bummer,"Acquire() returned null.");
             }
+
+            Bitmap image=null;
+            var sourceDisposed=false;
+            try {
+                image=BitmapNormalizer.Prepare(source,this._GetRequestedPixelType());
+                if(!ReferenceEquals(image,source)) {
+                    source.Dispose();
+                    sourceDisposed=true;
+                }
+
+                this._currentImage=image;
+                this.XferEnvironment.ImageInfo=this._CreateImageInfo(image);
+                this._UpdateMemXferBufferSize(image);
+            } catch(Exception ex) {
+                if(image!=null && !ReferenceEquals(image,source)) {
+                    image.Dispose();
+                }
+                if(!sourceDisposed) {
+                    source.Dispose();
+                }
+                this._currentImage=null;
+                if(ex is DataSourceException) {
+                    throw;
+                }
+                throw new DataSourceException(TwRC.Failure,TwCC.Bummer,ex.Message);
+            }
+
+            return true;
+        }
+
+        private ImageInfo _CreateImageInfo(Bitmap image) {
+            var format=BitmapFormat.FromBitmap(image);
+            return new ImageInfo {
+                BitsPerPixel=format.BitsPerPixel,
+                BitsPerSample=(short[])format.BitsPerSample.Clone(),
+                Compression=TwCompression.None,
+                ImageLength=image.Height,
+                ImageWidth=image.Width,
+                PixelType=format.PixelType,
+                Planar=false,
+                XResolution=NormalizeResolution(image.HorizontalResolution),
+                YResolution=NormalizeResolution(image.VerticalResolution)
+            };
+        }
+
+        private void _UpdateMemXferBufferSize(Bitmap image) {
+            var format=BitmapFormat.FromBitmap(image);
+            var rowBytes=(long)format.GetRowBytes(image.Width);
+            var required=rowBytes*2;
+            if(required>uint.MaxValue) {
+                throw new DataSourceException(
+                    TwRC.Failure,
+                    TwCC.LowMemory,
+                    "The image row is too large for the memory transfer mechanism.");
+            }
+            if(this.XferEnvironment.MemXferBufferSize<required) {
+                this.XferEnvironment.MemXferBufferSize=(uint)required;
+            }
+        }
+
+        private TwPixelType _GetRequestedPixelType() {
+            try {
+                return (TwPixelType)this[TwCap.IPixelType].Value;
+            } catch {
+                return TwPixelType.RGB;
+            }
+        }
+
+        private void _ResetTransfer() {
+            if(this._bitmapReader!=null) {
+                this._bitmapReader.Dispose();
+                this._bitmapReader=null;
+            }
+            if(this._currentImage!=null) {
+                this._currentImage.Dispose();
+                this._currentImage=null;
+            }
+        }
+
+        private static float NormalizeResolution(float value) {
+            return value>0?value:96f;
         }
     }
 }

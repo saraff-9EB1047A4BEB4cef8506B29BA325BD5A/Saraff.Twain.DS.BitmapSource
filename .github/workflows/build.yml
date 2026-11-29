@@ -1,0 +1,33 @@
+name: build
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Restore
+        run: dotnet restore Saraff.Twain.DS.BitmapSource.sln
+
+      - name: Build
+        run: dotnet build Saraff.Twain.DS.BitmapSource.sln -c Release --no-restore
+
+      - name: Test
+        run: dotnet test Saraff.Twain.DS.BitmapSource.sln -c Release --no-build
+
+      - name: Pack
+        run: dotnet pack Saraff.Twain.DS.BitmapSource.csproj -c Release --no-build -o artifacts
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nuget
+          path: artifacts/*.nupkg

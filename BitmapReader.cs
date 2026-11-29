@@ -1,56 +1,43 @@
 ﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.IO;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 
 namespace Saraff.Twain.DS.BitmapSource {
 
-    internal sealed class BitmapReader:BinaryReader {
-        private int? _sumBitsPerSample=null;
+    internal sealed class BitmapReader:IDisposable {
+        private readonly Bitmap _bitmap;
+        private readonly BitmapData _bitmapData;
+        private readonly BitmapFormat _format;
+        private readonly int _rowBytes;
+        private bool _disposed;
 
-        public BitmapReader(BitmapStream stream) : base(stream) {
-        }
-
-        public byte[] ReadRow() {
-            return this.ReadRows(1);
-        }
-
-        public byte[] ReadRows(int count) {
-            var _result=this.ReadBytes(count*this.BitmapStream.BitmapData.Stride);
-            this.RowsOffset+=this.RowsAffected=_result.Length/this.BitmapStream.BitmapData.Stride;
-
-            if(this.BitmapStream.ImageInfo.PixelType==TwPixelType.RGB) {
-                using(var _stream=new MemoryStream(_result, true)) {
-                    var _reader=new BinaryReader(_stream);
-                    var _writer=new BinaryWriter(_stream);
-
-                    for(var _row=0; _row<this.RowsAffected; _row++, _stream.Seek(this.BitmapStream.BitmapData.Stride*_row, SeekOrigin.Begin)) {
-                        for(var _pixel=0; _pixel<this.BitmapStream.BitmapData.Width; _pixel++) {
-                            var _buf=0UL;
-                            var _bytesPerPixel=this.BitmapStream.ImageInfo.BitsPerPixel>>3;
-                            for(var i=0; i<_bytesPerPixel; i++) {
-                                _buf|=(ulong)_reader.ReadByte()<<(i<<3);
-                            }
-                            _stream.Seek(-_bytesPerPixel, SeekOrigin.Current);
-                            _buf=this._Transform(_buf);
-                            for(var i=0; i<_bytesPerPixel; i++) {
-                                _writer.Write((byte)((_buf>>(i<<3))&0xff));
-                            }
-                        }
-                    }
-                }
+        public BitmapReader(Bitmap bitmap, BitmapFormat format) {
+            if(bitmap==null) {
+                throw new ArgumentNullException(nameof(bitmap));
+            }
+            if(format==null) {
+                throw new ArgumentNullException(nameof(format));
             }
 
-            return _result;
+            this._bitmap=bitmap;
+            this._format=format;
+            this._rowBytes=format.GetRowBytes(bitmap.Width);
+            this._bitmapData=bitmap.LockBits(
+                new Rectangle(0,0,bitmap.Width,bitmap.Height),
+                ImageLockMode.ReadOnly,
+                bitmap.PixelFormat);
+
+            if(Math.Abs(this._bitmapData.Stride)<this._rowBytes) {
+                bitmap.UnlockBits(this._bitmapData);
+                this._bitmapData=null;
+                throw new InvalidOperationException("The bitmap stride is smaller than a row of transferred data.");
+            }
         }
 
-        public BitmapStream BitmapStream {
+        public int BytesPerRow {
             get {
-                return this.BaseStream as BitmapStream;
+                return this._rowBytes;
             }
         }
 
@@ -64,65 +51,66 @@ namespace Saraff.Twain.DS.BitmapSource {
             private set;
         }
 
-        private int _SumBitsPerSample {
+        public bool IsDone {
             get {
-                if(this._sumBitsPerSample==null) {
-                    this._sumBitsPerSample=this.BitmapStream.ImageInfo.BitsPerSample.Sum(x => x);
+                return this.RowsOffset>=this._bitmap.Height;
+            }
+        }
+
+        public byte[] ReadRows(int count) {
+            if(count<=0 || this.IsDone) {
+                this.RowsAffected=0;
+                return Array.Empty<byte>();
+            }
+
+            count=Math.Min(count,this._bitmap.Height-this.RowsOffset);
+            var result=new byte[checked(count*this._rowBytes)];
+
+            for(var row=0; row<count; row++) {
+                var offset=row*this._rowBytes;
+                Marshal.Copy(this._RowAddress(this.RowsOffset+row),result,offset,this._rowBytes);
+                if(this._format.ReverseChannels) {
+                    ReverseChannels(result,offset,this._bitmap.Width);
                 }
-                return this._sumBitsPerSample.Value;
+            }
+
+            this.RowsOffset+=count;
+            this.RowsAffected=count;
+            return result;
+        }
+
+        public void Dispose() {
+            if(this._disposed) {
+                return;
+            }
+            if(this._bitmapData!=null) {
+                this._bitmap.UnlockBits(this._bitmapData);
+            }
+            this._disposed=true;
+        }
+
+        private void ReverseChannels(byte[] buffer, int offset, int width) {
+            var bytesPerPixel=this._format.BytesPerPixel;
+            var sampleSize=this._format.SampleSize;
+
+            for(var x=0; x<width; x++) {
+                var pixel=offset+x*bytesPerPixel;
+                for(int left=0, right=bytesPerPixel-sampleSize; left<right; left+=sampleSize, right-=sampleSize) {
+                    for(var i=0; i<sampleSize; i++) {
+                        var temp=buffer[pixel+left+i];
+                        buffer[pixel+left+i]=buffer[pixel+right+i];
+                        buffer[pixel+right+i]=temp;
+                    }
+                }
             }
         }
 
-        private ulong _Transform(ulong pixel) {
-            var _result=pixel&(0xffffffffffffffff<<this._SumBitsPerSample);
-            pixel<<=this.BitmapStream.ImageInfo.BitsPerPixel-this._SumBitsPerSample;
-            foreach(var _bitsPerSample in this.BitmapStream.ImageInfo.BitsPerSample) {
-                _result>>=_bitsPerSample;
-                _result|=pixel&(((1UL<<_bitsPerSample)-1)<<this.BitmapStream.ImageInfo.BitsPerPixel-_bitsPerSample);
-                pixel<<=_bitsPerSample;
-            }
-            return _result;
-        }
-    }
-
-    internal sealed class BitmapStream:MemoryStream {
-        private readonly bool _canWrite=true;
-
-        public BitmapStream(Bitmap bitmap, ImageInfo info) {
-            this.ImageInfo=info;
-            this.BitmapData=bitmap.LockBits(new Rectangle(new Point(0, 0), bitmap.Size), ImageLockMode.ReadOnly, bitmap.PixelFormat);
-            try {
-                var _buf=new byte[this.BitmapData.Stride*this.BitmapData.Height];
-                Marshal.Copy(this.BitmapData.Scan0, _buf, 0, _buf.Length);
-                this.Write(_buf, 0, _buf.Length);
-                this.Seek(0, SeekOrigin.Begin);
-                this._canWrite=false;
-            } finally {
-                bitmap.UnlockBits(this.BitmapData);
-            }
-        }
-
-        public override bool CanWrite {
-            get {
-                return this._canWrite;
-            }
-        }
-
-        public BitmapData BitmapData {
-            get;
-            private set;
-        }
-
-        public ImageInfo ImageInfo {
-            get;
-            private set;
-        }
-    }
-
-    internal static class BitmapAux {
-
-        public static BitmapReader CreateReader(this Bitmap bitmap, ImageInfo info) {
-            return new BitmapReader(new BitmapStream(bitmap, info));
+        private IntPtr _RowAddress(int row) {
+            var stride=this._bitmapData.Stride;
+            var offset=stride>=0
+                ?row*stride
+                :(this._bitmap.Height-1-row)*Math.Abs(stride);
+            return IntPtr.Add(this._bitmapData.Scan0,offset);
         }
     }
 }
