@@ -18,7 +18,7 @@ PM> Install-Package Saraff.Twain.DS.BitmapSource
 | `net8.0-windows` | Yes |
 | `net5.0-windows` | No, use `net8.0-windows` or `net48` |
 
-The package depends on `Saraff.Twain.DS 1.2.0`. Version 2.0.0 removes the `net5.0-windows` target and changes the assembly version to `2.0.0.0`; rebuild consumers against the new package. Version 2.1.0 adds `DAT_PALETTE8` support for 1, 4 and 8 bits per pixel.
+The package depends on `Saraff.Twain.DS 1.3.4`. Version 2.0.0 removes the `net5.0-windows` target and changes the assembly version to `2.0.0.0`; rebuild consumers against the new package. Version 2.1.0 adds `DAT_PALETTE8` support for 1, 4 and 8 bits per pixel.
 
 ## Usage
 
